@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { sessionStore } from "@/store/sessionStore";
 import { userService } from "@/services/userService";
+import { mensagemErro } from '@/services/backendApi';
 import {
   Box,
   Button,
@@ -57,8 +58,7 @@ export default function CustomerLoginPage() {
         setError("E-mail ou senha inválidos.");
       }
     } catch (err) {
-      setError("Ocorreu um erro ao tentar fazer login.");
-      console.error(err);
+      setError(mensagemErro(err, 'Não foi possível entrar. Verifique a conexão com a API.'));
     } finally {
       setIsLoading(false);
     }
@@ -83,6 +83,7 @@ export default function CustomerLoginPage() {
 
           {error && (
             <Text
+              role="alert"
               color="red.500"
               fontSize="sm"
               textAlign="center"

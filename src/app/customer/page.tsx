@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { sessionStore } from "@/store/sessionStore";
 import { productService } from "@/services/productService";
 import { orderService } from "@/services/orderService";
-import { recommendationService } from "@/services/recommendationService";
+import { buscarRecomendacoes } from "@/services/recommendationApiService";
 import { Product } from "@/types/product";
 import NextLink from "next/link";
 import { useCartStore } from "@/store/cartStore";
@@ -47,7 +47,6 @@ export default function CustomerDashboard() {
 
   const router = useRouter();
 
-  // Funções corretas vindas do seu sessionStore.ts
   const logoutCustomer = sessionStore((state) => state.logoutCustomer);
   const isCustomerLogged = sessionStore((state) => state.isCustomerLogged);
   const customer = sessionStore((state) => state.customer);
@@ -80,24 +79,20 @@ export default function CustomerDashboard() {
   }, [isCustomerLogged]);
 
   useEffect(() => {
+    let ativo = true;
     async function loadRecomendados() {
       if (!customer || products.length === 0) return;
       try {
-        const [historico, todasCompras] = await Promise.all([
-          orderService.getComprasPorComprador(customer.id),
-          orderService.getTodasCompras(),
-        ]);
-        const ids = recommendationService.getRecommendedIds(
-          products,
-          historico,
-          todasCompras,
-        );
-        setRecomendados(products.filter((p) => ids.includes(String(p.id))));
+        const historico = await orderService.getComprasDoComprador();
+        const ids = await buscarRecomendacoes(products, historico);
+        const produtosPorId = new Map(products.map((p) => [String(p.id), p]));
+        if (ativo) setRecomendados(ids.map((id) => produtosPorId.get(id)).filter((p): p is Product => p !== undefined));
       } catch (err) {
-        console.error("Erro ao carregar recomendações:", err);
+        if (ativo) setRecomendados([]);
       }
     }
     loadRecomendados();
+    return () => { ativo = false; };
   }, [customer, products]);
 
   if (!mounted || !isCustomerLogged()) {

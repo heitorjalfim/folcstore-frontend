@@ -1,93 +1,49 @@
-import { apiService } from './apiService';
-import { Order } from '@/types/order';
+import { backendApi } from './backendApi';
+import { sessionStore } from '@/store/sessionStore';
+import type { Order } from '@/types/order';
+import type { PedidoApi, ConfirmacaoCompra, ItemPedidoApi, SituacaoEntregaApi } from './commerceTypes';
+
+const SITUACAO: Record<SituacaoEntregaApi, Order['situacaoEntrega']> = {
+  AGUARDANDO_ENVIO: 'aguardadoEnvio', ENVIADO: 'Enviado', ENTREGUE: 'Entregue',
+};
+
+/** Campos de entrega de um item, no formato usado pelas telas. */
+function entrega(item: ItemPedidoApi): Pick<Order, 'id' | 'situacaoEntrega' | 'codigoPostagem'> {
+  return { id: item.id, situacaoEntrega: SITUACAO[item.situacaoEntrega] ?? 'aguardadoEnvio', codigoPostagem: item.codigoPostagem };
+}
+
+// Cada item de pedido do backend vira uma linha (Order), como no contrato anterior das telas.
+function converterPedidos(pedidos: (PedidoApi & { comprador?: { nome: string } })[]): Order[] {
+  return pedidos.flatMap(pedido => pedido.itens.map(item => ({
+    idArtesao: item.idArtesao, idComprador: pedido.compradorId,
+    nomeComprador: pedido.comprador?.nome || sessionStore.getState().customer?.nome || '',
+    idProduto: item.produtoId, tituloProduto: item.tituloProduto, quantidade: item.quantidade,
+    precoUnitario: item.precoUnitarioCentavos / 100, status: pedido.status, dataCompra: pedido.criadoEm,
+    enderecoEntrega: pedido.enderecoEntrega,
+    pagamento: { metodo: pedido.metodoPagamento === 'PIX' ? 'pix' : 'cartao', status: 'aprovado' as const },
+    ...entrega(item), avaliado: Boolean(item.avaliacao),
+  })));
+}
 
 export const orderService = {
-    async getTodasCompras(): Promise<Order[]> {
-        try {
-            const response = await apiService.get<Order[]>('/orders');
-            return response.data;
-        } catch (error) {
-            console.error("Erro ao buscar todas as compras:", error);
-            throw error;
-        }
-    },
-
-    async registrarCompras(compras: Order[]): Promise<void> {
-        try {
-            await Promise.all(compras.map(compra =>
-                apiService.post('/orders', { ...compra, id: crypto.randomUUID() })
-            ));
-        } catch (error) {
-            console.error("Erro ao registrar compras:", error);
-            throw error;
-        }
-    },
-
-    async getComprasPorArtesao(idArtesao: string): Promise<Order[]> {
-        try {
-            const response = await apiService.get<Order[]>('/orders', {
-                params: {
-                    idArtesao: idArtesao,
-                    _t: new Date().getTime()
-                }
-            });
-            return response.data;
-        } catch (error) {
-            console.error("Erro ao buscar compras do artesão:", error);
-            throw error;
-        }
-    },
-
-    async declararPostagem(idPedido: string, codigoPostagem: string): Promise<Order> {
-        try {
-            const response = await apiService.patch<Order>(`/orders/${idPedido}`, {
-                situacaoEntrega: "Enviado",
-                codigoPostagem: codigoPostagem
-            });
-            return response.data;
-        } catch (error) {
-            console.error("Erro ao declarar postagem:", error);
-            throw error;
-        }
-    },
-
-    async getComprasPorComprador(idComprador: string): Promise<Order[]> {
-        try {
-            const response = await apiService.get<Order[]>('/orders', {
-                params: { 
-                    idComprador: idComprador,
-                    _t: new Date().getTime() 
-                }
-            });
-            return response.data;
-        } catch (error) {
-            console.error("Erro ao buscar compras do cliente:", error);
-            throw error;
-        }
-    },
-
-    async declararRecebimento(idPedido: string): Promise<Order> {
-        try {
-            const response = await apiService.patch<Order>(`/orders/${idPedido}`, {
-                situacaoEntrega: "Entregue"
-            });
-            return response.data;
-        } catch (error) {
-            console.error("Erro ao declarar recebimento:", error);
-            throw error;
-        }
-    },
-
-    async marcarComoAvaliado(idPedido: string): Promise<Order> {
-        try {
-            const response = await apiService.patch<Order>(`/orders/${idPedido}`, {
-                avaliado: true
-            });
-            return response.data;
-        } catch (error) {
-            console.error("Erro ao marcar pedido como avaliado:", error);
-            throw error;
-        }
-    }
-    
+  async confirmar(dados: ConfirmacaoCompra, chave: string): Promise<PedidoApi> {
+    return (await backendApi.post<PedidoApi>('/pedidos', dados, { headers: { 'Idempotency-Key': chave } })).data;
+  },
+  async getComprasDoComprador(): Promise<Order[]> {
+    return converterPedidos((await backendApi.get<PedidoApi[]>('/pedidos')).data);
+  },
+  async getVendasDoArtesao(): Promise<Order[]> {
+    return converterPedidos((await backendApi.get<PedidoApi[]>('/artesao/pedidos')).data);
+  },
+  async getTodasCompras(): Promise<Order[]> {
+    return converterPedidos((await backendApi.get<PedidoApi[]>('/admin/pedidos')).data);
+  },
+  /** Artesão informa o código de rastreio (AGUARDANDO_ENVIO -> ENVIADO). */
+  async declararPostagem(idItem: string, codigoPostagem: string) {
+    return entrega((await backendApi.patch<ItemPedidoApi>(`/artesao/pedidos/itens/${idItem}/postagem`, { codigoPostagem })).data);
+  },
+  /** Comprador confirma o recebimento (ENVIADO -> ENTREGUE). */
+  async declararRecebimento(idItem: string) {
+    return entrega((await backendApi.patch<ItemPedidoApi>(`/pedidos/itens/${idItem}/recebimento`)).data);
+  },
 };

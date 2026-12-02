@@ -9,7 +9,11 @@
     "dev": "next dev",
     "dev:full": "concurrently \"npm run api\" \"npm run dev\"",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "test:e2e": "playwright test",
+    "test:recommendations": "node --experimental-strip-types --test tests/recommendation.test.mjs",
+    "test:unit": "node --experimental-strip-types --test tests/*.test.mjs",
+    "test:plano": "playwright test -c playwright.plano.config.ts"
   },
   "dependencies": {
     "@chakra-ui/react": "^3.37.0",
@@ -24,6 +28,7 @@
     "zustand": "^5.0.15"
   },
   "devDependencies": {
+    "@playwright/test": "^1.64.1",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
